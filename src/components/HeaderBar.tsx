@@ -94,25 +94,93 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     );
   };
 
+  const RetroRadioIcon = () => (
+    <svg
+      viewBox="0 0 48 48"
+      className="w-8 h-8 sm:w-9 sm:h-9 lg:w-10 lg:h-10 shrink-0 filter drop-shadow-[0_0_8px_rgba(255,159,10,0.45)]"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <rect
+        x="4"
+        y="12"
+        width="34"
+        height="28"
+        rx="8"
+        fill="#1C1E22"
+        stroke="#FF9F0A"
+        strokeWidth="2"
+      />
+      <path
+        d="M30 12L38 4M38 4H42M38 4V8"
+        stroke="#FFB000"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="42" cy="4" r="1.5" fill="#FFB000" />
+      <rect
+        x="8"
+        y="16"
+        width="18"
+        height="9"
+        rx="2"
+        fill="#0F172A"
+        stroke="#FF9F0A"
+        strokeWidth="1"
+      />
+      <text
+        x="10"
+        y="23"
+        fill="#FFB000"
+        fontSize="6"
+        fontFamily="monospace"
+        fontWeight="bold"
+      >
+        104.5
+      </text>
+      <line x1="30" y1="17" x2="34" y2="17" stroke="#FF9F0A" strokeWidth="1.5" strokeLinecap="round" />
+      <line x1="30" y1="20" x2="34" y2="20" stroke="#FF9F0A" strokeWidth="1.5" strokeLinecap="round" />
+      <line x1="30" y1="23" x2="34" y2="23" stroke="#FF9F0A" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="13" cy="32" r="3" fill="#2A2D34" stroke="#FFB000" strokeWidth="1.5" />
+      <circle cx="25" cy="32" r="3" fill="#2A2D34" stroke="#FFB000" strokeWidth="1.5" />
+      <path
+        d="M37 28C39 30 39 34 37 36"
+        stroke="#FF9F0A"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M40 25C43 28 43 36 40 39"
+        stroke="#FFB000"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        opacity="0.7"
+      />
+    </svg>
+  );
+
   return (
     <header className="w-full max-w-full overflow-hidden h-14 sm:h-16 px-2 sm:px-4 lg:px-6 bg-[#FFFFFF] dark:bg-[#1C1E22] border-b border-[#E2E8F0] dark:border-[#2A2D34] flex items-center justify-between gap-1 sm:gap-3 lg:gap-6 shrink-0 z-30">
-      {/* Left: Blue Radio icon + short "Radio" on <1024px (incl. tablet landscape 740-1023px), full "AudioCar Radio" on >=1024px + [Inicio] + [VIVO on landscape] */}
-      <div className="flex items-center gap-1 sm:gap-2.5 lg:gap-3 shrink-0 min-w-0">
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          <div className="w-7 h-7 sm:w-9 sm:h-9 lg:w-10 lg:h-10 rounded-lg sm:rounded-xl bg-[#EFF6FF] dark:bg-[#4DA8FF]/15 border border-[#93C5FD] dark:border-[#4DA8FF]/30 flex items-center justify-center text-[#0284C7] dark:text-[#4DA8FF] shrink-0">
-            <Radio className="w-3.5 h-3.5 sm:w-4 sm:h-4 lg:w-5 lg:h-5" />
+      {/* Left: Retro radio icon + AudioCar Radio title & subtitle + [Inicio] button */}
+      <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 shrink-0 min-w-0">
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
+          <RetroRadioIcon />
+          <div className="flex flex-col min-w-0">
+            <span className="text-xs sm:text-sm lg:text-base font-extrabold tracking-tight text-[#0F172A] dark:text-white whitespace-nowrap leading-tight">
+              AudioCar <span className="text-[#FF9F0A]">Radio</span>
+            </span>
+            <span className="text-[10px] sm:text-[11px] text-[#475569] dark:text-slate-400 whitespace-nowrap truncate tracking-tight max-w-[130px] sm:max-w-none">
+              Emisoras FM y online del mundo
+            </span>
           </div>
-          <span className="text-xs sm:text-base lg:text-lg font-extrabold tracking-tight text-[#0F172A] dark:text-white whitespace-nowrap shrink-0">
-            <span className="hidden lg:inline">AudioCar </span>
-            <span className="text-[#0284C7] dark:text-[#4DA8FF]">Radio</span>
-          </span>
         </div>
 
         <a
           href="https://www.audio-car.es"
           target="_top"
           rel="noopener noreferrer"
-          className="h-8 sm:h-9 lg:min-h-[44px] px-2 sm:px-2.5 lg:px-4 rounded-lg sm:rounded-xl bg-[#F4F6F9] dark:bg-[#121316] border border-[#E2E8F0] dark:border-[#2A2D34] hover:border-[#93C5FD] dark:hover:border-[#4DA8FF]/60 text-[11px] sm:text-xs lg:text-sm font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0"
+          className="h-8 sm:h-9 lg:min-h-[44px] px-2 sm:px-2.5 lg:px-4 rounded-lg sm:rounded-xl bg-[#F4F6F9] dark:bg-[#121316] border border-[#E2E8F0] dark:border-[#2A2D34] hover:border-[#93C5FD] dark:hover:border-[#4DA8FF]/60 text-[11px] sm:text-xs lg:text-sm font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ml-0.5 sm:ml-1"
           title="Ir a Audio-Car.es Hub"
         >
           <Home className="w-3.5 h-3.5 text-[#0284C7] dark:text-[#4DA8FF] shrink-0" />
