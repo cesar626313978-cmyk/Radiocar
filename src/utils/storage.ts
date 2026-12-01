@@ -87,10 +87,10 @@ export const storageService = {
     safeSetItem(KEYS.BROKEN_STATIONS, brokenMap);
   },
 
-  getThemeMode(): 'night' | 'day' {
-    return safeGetItem<'night' | 'day'>(KEYS.THEME_MODE, 'night');
+  getThemeMode(): 'night' | 'day' | 'auto' {
+    return safeGetItem<'night' | 'day' | 'auto'>(KEYS.THEME_MODE, 'auto');
   },
-  setThemeMode(mode: 'night' | 'day'): void {
+  setThemeMode(mode: 'night' | 'day' | 'auto'): void {
     safeSetItem(KEYS.THEME_MODE, mode);
   },
 

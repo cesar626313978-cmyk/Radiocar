@@ -40,7 +40,7 @@ export default function App() {
   const [apiStations, setApiStations] = useState<Station[]>([]);
   const [isApiLoading, setIsApiLoading] = useState<boolean>(false);
 
-  const [themeMode, setThemeMode] = useState<'night' | 'day'>(() =>
+  const [themeMode, setThemeMode] = useState<'night' | 'day' | 'auto'>(() =>
     storageService.getThemeMode()
   );
 
@@ -220,17 +220,45 @@ export default function App() {
     };
   }, [selectedGenre, selectedCountry, debouncedQuery]);
 
-  // Sync themeMode with <html class="dark"> and body background
+  // Sync themeMode with <html class="dark"> and body background (supporting Auto Tesla mode via prefers-color-scheme)
   useEffect(() => {
     const root = document.documentElement;
-    if (themeMode === 'night') {
-      root.classList.add('dark');
-      document.body.style.backgroundColor = '#121316';
-    } else {
-      root.classList.remove('dark');
-      document.body.style.backgroundColor = '#F4F6F9';
-    }
+
+    const applyTheme = (isDark: boolean) => {
+      if (isDark) {
+        root.classList.add('dark');
+        document.body.style.backgroundColor = '#121316';
+      } else {
+        root.classList.remove('dark');
+        document.body.style.backgroundColor = '#F4F6F9';
+      }
+    };
+
     storageService.setThemeMode(themeMode);
+
+    if (themeMode === 'night') {
+      applyTheme(true);
+      return;
+    }
+    if (themeMode === 'day') {
+      applyTheme(false);
+      return;
+    }
+
+    // 'auto' mode: listen to system / Tesla vehicle theme changes
+    const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    applyTheme(mql.matches);
+
+    const handleChange = (e: MediaQueryListEvent | MediaQueryList) => {
+      if (themeMode === 'auto') {
+        applyTheme(e.matches);
+      }
+    };
+
+    mql.addEventListener('change', handleChange);
+    return () => {
+      mql.removeEventListener('change', handleChange);
+    };
   }, [themeMode]);
 
   // Update BiquadFilter gains whenever eqSettings changes
@@ -980,7 +1008,11 @@ export default function App() {
         status={status}
         themeMode={themeMode}
         onToggleTheme={() =>
-          setThemeMode((prev) => (prev === 'night' ? 'day' : 'night'))
+          setThemeMode((prev) => {
+            if (prev === 'auto') return 'day';
+            if (prev === 'day') return 'night';
+            return 'auto';
+          })
         }
         onOpenEQ={() => setIsEQOpen(true)}
         eqSettings={eqSettings}
@@ -989,6 +1021,9 @@ export default function App() {
           setMobileView((v) => (v === 'player' ? 'stations' : 'player'))
         }
         isLandscapeWide={isLandscapeWide}
+        onHome={() => {
+          window.location.href = './';
+        }}
       />
 
       {/* Discreet Automotive Toast Alert for Auto-Hidden Broken Stations */}
@@ -1012,12 +1047,12 @@ export default function App() {
           isLandscapeWide ? 'flex-row' : 'flex-col'
         } gap-3 sm:gap-4 lg:gap-6 overflow-hidden`}
       >
-        {/* Right Panel in Panoramic (60%) / Toggleable Player View when !isLandscapeWide */}
+        {/* Right Panel in Panoramic (50%) / Toggleable Player View when !isLandscapeWide */}
         <div
           className={`${
             isLandscapeWide || mobileView === 'player' ? 'flex' : 'hidden'
           } ${
-            isLandscapeWide ? 'w-[60%] order-2' : 'w-full'
+            isLandscapeWide ? 'w-[50%] order-2' : 'w-full'
           } flex-col h-full overflow-hidden`}
         >
           <MainPlayer
@@ -1048,12 +1083,12 @@ export default function App() {
           />
         </div>
 
-        {/* Left Panel in Panoramic (40%) / Toggleable Stations View when !isLandscapeWide */}
+        {/* Left Panel in Panoramic (50%) / Toggleable Stations View when !isLandscapeWide */}
         <div
           className={`${
             isLandscapeWide || mobileView === 'stations' ? 'flex' : 'hidden'
           } ${
-            isLandscapeWide ? 'w-[40%] order-1' : 'w-full'
+            isLandscapeWide ? 'w-[50%] order-1' : 'w-full'
           } flex-col h-full overflow-hidden`}
         >
           <StationBrowser
