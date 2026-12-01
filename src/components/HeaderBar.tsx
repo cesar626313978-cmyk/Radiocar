@@ -128,7 +128,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             if (onHome) {
               onHome();
             } else {
-              window.location.href = './';
+              window.location.href = 'https://audio-car.es';
             }
           }}
           className="h-8 sm:h-9 lg:min-h-[44px] px-2 sm:px-2.5 lg:px-4 rounded-lg sm:rounded-xl bg-[#F4F6F9] dark:bg-[#121316] border border-[#E2E8F0] dark:border-[#2A2D34] hover:border-[#93C5FD] dark:hover:border-[#4DA8FF]/50 text-[11px] sm:text-xs lg:text-sm font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0"

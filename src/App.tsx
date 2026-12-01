@@ -1022,7 +1022,7 @@ export default function App() {
         }
         isLandscapeWide={isLandscapeWide}
         onHome={() => {
-          window.location.href = './';
+          window.location.href = 'https://audio-car.es';
         }}
       />
 
