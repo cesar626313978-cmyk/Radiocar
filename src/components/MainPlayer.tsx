@@ -69,8 +69,40 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
           <StationLogo station={station} size="xl" isPlaying={isPlaying} />
 
           <div className="min-w-0">
-            {/* Unboxed clean metadata line with · separators */}
+            {/* Unboxed clean metadata line with · separators + discreet live/reconnecting telemetry pill */}
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs lg:text-sm font-medium text-[#475569] dark:text-slate-400">
+              {status === 'playing' && (
+                <>
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-mono text-[10px] sm:text-xs font-extrabold tracking-wide shrink-0"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>EN VIVO</span>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
+
+              {(status === 'reconnecting' || status === 'loading') && (
+                <>
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-mono text-[10px] sm:text-xs font-extrabold tracking-wide shrink-0"
+                  >
+                    <RotateCw className="w-3 h-3 animate-spin" />
+                    <span>
+                      {status === 'reconnecting'
+                        ? 'RECONECTANDO...'
+                        : 'SINTONIZANDO...'}
+                    </span>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
+
               <span className="truncate max-w-[180px] sm:max-w-none">{station.genreLabel}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">
@@ -121,7 +153,7 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
         </button>
       </div>
 
-      {/* Autoplay Blocked Prompt or Reconnecting Banner */}
+      {/* Autoplay Blocked Prompt or Persistent Error Banner */}
       {status === 'autoplay_blocked' && (
         <div className="my-1.5 lg:my-3 p-2.5 lg:p-4 rounded-2xl bg-[#EFF6FF] dark:bg-[#4DA8FF]/15 border border-[#93C5FD] dark:border-[#4DA8FF] flex flex-row items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 text-left min-w-0">
@@ -145,14 +177,12 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
         </div>
       )}
 
-      {(status === 'reconnecting' || status === 'error') && (
+      {status === 'error' && (
         <div className="my-1.5 lg:my-3 px-3.5 py-2 lg:px-4 lg:py-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 text-xs lg:text-sm font-semibold truncate">
             <RotateCw className="w-4 h-4 animate-spin shrink-0" />
             <span className="truncate">
-              {status === 'reconnecting'
-                ? 'Reconectando señal automáticamente cada 3s...'
-                : 'Señal interrumpida. Reintentando conexión...'}
+              Señal interrumpida. Reintentando conexión...
             </span>
           </div>
           <button

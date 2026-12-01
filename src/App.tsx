@@ -136,6 +136,11 @@ export default function App() {
   const playRequestIdRef = useRef<number>(0);
   const reconnectTimerRef = useRef<number | null>(null);
   const playbackTimeoutRef = useRef<number | null>(null);
+  const directWatchdogRef = useRef<number | null>(null);
+  const lastCurrentTimeRef = useRef<number>(0);
+  const stuckSinceRef = useRef<number | null>(null);
+  const quickRetryIndexRef = useRef<Record<string, number>>({});
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const userIntendedPlayingRef = useRef<boolean>(false);
   const consecutiveFailuresRef = useRef<Record<string, number>>({});
   const toastTimerRef = useRef<number | null>(null);
@@ -155,6 +160,64 @@ export default function App() {
   const lowFilterRef = useRef<BiquadFilterNode | null>(null);
   const midFilterRef = useRef<BiquadFilterNode | null>(null);
   const highFilterRef = useRef<BiquadFilterNode | null>(null);
+
+  // Resume AudioContext if suspended (called on playing, canplay, and visibilitychange)
+  const ensureAudioContextResumed = useCallback(() => {
+    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
+  }, []);
+
+  // Screen Wake Lock API: request wake lock while playing/buffering to prevent background tab throttling on long drives
+  const requestWakeLock = useCallback(async () => {
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        'wakeLock' in navigator &&
+        userIntendedPlayingRef.current
+      ) {
+        const navWithWakeLock = navigator as Navigator & {
+          wakeLock: {
+            request: (
+              type: 'screen'
+            ) => Promise<{ release: () => Promise<void> }>;
+          };
+        };
+        if (!wakeLockRef.current) {
+          wakeLockRef.current = await navWithWakeLock.wakeLock.request('screen');
+        }
+      }
+    } catch {
+      // Ignore WakeLock errors on unsupported browsers or low battery modes
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(async () => {
+    try {
+      if (wakeLockRef.current) {
+        await wakeLockRef.current.release();
+        wakeLockRef.current = null;
+      }
+    } catch {
+      wakeLockRef.current = null;
+    }
+  }, []);
+
+  // Re-acquire Screen Wake Lock and resume AudioContext when returning to foreground
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        if (userIntendedPlayingRef.current) {
+          ensureAudioContextResumed();
+          requestWakeLock();
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [ensureAudioContextResumed, requestWakeLock]);
 
   // Helper to show a discreet toast notification
   const showToast = useCallback((msg: string) => {
@@ -391,7 +454,7 @@ export default function App() {
     filteredStationsRef.current = filteredStations;
   }, [filteredStations]);
 
-  // Clear any pending anti-tunnel reconnect timer or 8s timeout watchdog
+  // Clear any pending anti-tunnel reconnect timer, 8s timeout, or 1500ms direct stream progress watchdog
   const clearTimers = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
@@ -401,6 +464,11 @@ export default function App() {
       window.clearTimeout(playbackTimeoutRef.current);
       playbackTimeoutRef.current = null;
     }
+    if (directWatchdogRef.current !== null) {
+      window.clearInterval(directWatchdogRef.current);
+      directWatchdogRef.current = null;
+    }
+    stuckSinceRef.current = null;
   }, []);
 
   // Destroy any existing HLS instance and pause previous Audio element
@@ -491,7 +559,7 @@ export default function App() {
         high.gain.value = eqSettings.enabled ? eqSettings.high : 0;
 
         const analyser = ctx.createAnalyser();
-        analyser.fftSize = 128;
+        analyser.fftSize = 256;
         analyser.smoothingTimeConstant = 0.78;
 
         source.connect(low);
@@ -514,13 +582,34 @@ export default function App() {
     [eqSettings]
   );
 
-  // Core Atomic Stream Player with CORS fallback, HLS.js, 8s timeout & 3-strike Broken Station Auto-Hide
+  // Helper to append a fresh cache-buster query param (_t=Date.now()) to force CDN/Icecast to open a clean TCP stream
+  const buildStreamUrlWithCacheBuster = useCallback(
+    (rawUrl: string, bustCache: boolean) => {
+      if (!bustCache) return rawUrl;
+      const cleanUrl = rawUrl.replace(/([?&])_t=\d+(&?)/, (_match, p1, p2) =>
+        p2 ? p1 : ''
+      );
+      const separator = cleanUrl.includes('?') ? '&' : '?';
+      return `${cleanUrl}${separator}_t=${Date.now()}`;
+    },
+    []
+  );
+
+  // Core Atomic Stream Player with 4G/5G Highway HLS Buffering, 1500ms Direct Stream Watchdog, Cache-Busting, Fast Exponential Backoff & 3-Strike Auto-Hide
   const startPlayback = useCallback(
     (
       station: Station,
-      options: { isAutoResume?: boolean; useCors?: boolean } = {}
+      options: {
+        isAutoResume?: boolean;
+        useCors?: boolean;
+        bustCache?: boolean;
+      } = {}
     ) => {
-      const { isAutoResume = false, useCors = false } = options;
+      const {
+        isAutoResume = false,
+        useCors = false,
+        bustCache = false,
+      } = options;
 
       // Increment atomic request token to immediately invalidate any previous in-flight requests
       playRequestIdRef.current += 1;
@@ -532,12 +621,13 @@ export default function App() {
       storageService.setLastStationId(station.id);
       storageService.setWasPlaying(true);
       persistGlobalStation(station);
+      requestWakeLock();
 
       // Immediately update MediaSession to 'playing' with full metadata so Tesla steering wheel & media widget stay active
       updateMediaSession(station, 'playing');
 
       setStatus((prev) =>
-        prev === 'reconnecting' ? 'reconnecting' : 'loading'
+        prev === 'reconnecting' || bustCache ? 'reconnecting' : 'loading'
       );
 
       const audio = new Audio();
@@ -552,18 +642,52 @@ export default function App() {
 
       audioRef.current = audio;
 
-      // Handle stream failure or 8s timeout
+      // Fast exponential backoff schedule (400ms -> 1000ms -> 2000ms) before counting 1 full cycle failure
+      const FAST_BACKOFF_DELAYS = [400, 1000, 2000];
+
+      // Handle stream failure, frozen direct stream (>2.5s), or 8s initial connection timeout
       const handleFailureAndRetry = () => {
         if (playRequestIdRef.current !== currentToken) return;
         if (!userIntendedPlayingRef.current) return;
 
         // If CORS mode failed first, retry immediately once without CORS without penalizing failure count
         if (useCors) {
-          startPlayback(station, { isAutoResume: false, useCors: false });
+          startPlayback(station, {
+            isAutoResume: false,
+            useCors: false,
+            bustCache: true,
+          });
           return;
         }
 
-        // Only count consecutive failures toward the 3-strike blacklist when navigator.onLine === true
+        const retryStep = quickRetryIndexRef.current[station.id] || 0;
+
+        if (retryStep < FAST_BACKOFF_DELAYS.length) {
+          // Fast micro-recovery with exponential backoff (400ms, 1000ms, 2000ms) + cache-busting
+          const delayMs = FAST_BACKOFF_DELAYS[retryStep];
+          quickRetryIndexRef.current[station.id] = retryStep + 1;
+
+          setStatus('reconnecting');
+          clearTimers();
+          reconnectTimerRef.current = window.setTimeout(() => {
+            if (
+              playRequestIdRef.current === currentToken &&
+              userIntendedPlayingRef.current
+            ) {
+              startPlayback(station, {
+                isAutoResume: false,
+                useCors: false,
+                bustCache: true,
+              });
+            }
+          }, delayMs);
+          return;
+        }
+
+        // All 3 fast backoff retries in this cycle failed -> reset micro-step and evaluate full cycle strike
+        quickRetryIndexRef.current[station.id] = 0;
+
+        // Only count consecutive full-cycle failures toward the 3-strike blacklist when navigator.onLine === true
         // so driving through tunnels without coverage never blacklists good stations
         const isOnline =
           typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
@@ -626,12 +750,16 @@ export default function App() {
             playRequestIdRef.current === currentToken &&
             userIntendedPlayingRef.current
           ) {
-            startPlayback(station, { isAutoResume: false, useCors: false });
+            startPlayback(station, {
+              isAutoResume: false,
+              useCors: false,
+              bustCache: true,
+            });
           }
-        }, 3000);
+        }, 2000);
       };
 
-      // Start 8-second connection watchdog timer while loading
+      // Start 8-second connection watchdog timer while initial loading
       playbackTimeoutRef.current = window.setTimeout(() => {
         if (playRequestIdRef.current !== currentToken) return;
         if (audio.paused || audio.readyState < 2) {
@@ -639,12 +767,64 @@ export default function App() {
         }
       }, 8000);
 
+      const isHlsStream =
+        station.isHls || station.streamUrl.toLowerCase().includes('.m3u8');
+
+      // Start 1500ms progress watchdog for direct streams (Icecast/Shoutcast MP3/AAC)
+      const startDirectStreamWatchdog = () => {
+        if (isHlsStream) return;
+        if (directWatchdogRef.current !== null) {
+          window.clearInterval(directWatchdogRef.current);
+        }
+        lastCurrentTimeRef.current = audio.currentTime;
+        stuckSinceRef.current = null;
+
+        directWatchdogRef.current = window.setInterval(() => {
+          if (playRequestIdRef.current !== currentToken) return;
+          if (!userIntendedPlayingRef.current || audio.paused) return;
+
+          const currentTime = audio.currentTime;
+          const isAdvancing = currentTime > lastCurrentTimeRef.current + 0.05;
+          const hasEnoughData = audio.readyState >= 3;
+
+          if (isAdvancing && hasEnoughData) {
+            lastCurrentTimeRef.current = currentTime;
+            stuckSinceRef.current = null;
+            setStatus((prev) => (prev !== 'playing' ? 'playing' : prev));
+          } else {
+            const now = Date.now();
+            if (stuckSinceRef.current === null) {
+              stuckSinceRef.current = now;
+            } else if (now - stuckSinceRef.current >= 2500) {
+              // Direct stream frozen or stuck in waiting/stalled for > 2.5 seconds -> trigger cache-busted fast reconnect
+              stuckSinceRef.current = null;
+              handleFailureAndRetry();
+            }
+          }
+        }, 1500);
+      };
+
       const handleSuccessPlaying = () => {
         if (playRequestIdRef.current !== currentToken) return;
-        clearTimers();
 
-        // Reset failure count to 0 and remove from broken stations if present
+        if (playbackTimeoutRef.current !== null) {
+          window.clearTimeout(playbackTimeoutRef.current);
+          playbackTimeoutRef.current = null;
+        }
+        if (reconnectTimerRef.current !== null) {
+          window.clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = null;
+        }
+
+        ensureAudioContextResumed();
+        requestWakeLock();
+
+        // Reset fast backoff step and failure count to 0, and remove from broken stations if present
+        quickRetryIndexRef.current[station.id] = 0;
         consecutiveFailuresRef.current[station.id] = 0;
+        stuckSinceRef.current = null;
+        lastCurrentTimeRef.current = audio.currentTime;
+
         setBrokenStations((prev) => {
           if (!prev[station.id]) return prev;
           const copy = { ...prev };
@@ -655,14 +835,21 @@ export default function App() {
 
         setStatus('playing');
         updateMediaSession(station, 'playing');
+        startDirectStreamWatchdog();
       };
 
       const attemptPlay = () => {
         if (playRequestIdRef.current !== currentToken) return;
 
         if (useCors) {
-          attachWebAudioGraph(audio);
+          const attached = attachWebAudioGraph(audio);
+          if (!attached) {
+            // Automatic fallback to clean direct native <audio> if Web Audio graph fails
+            setIsWebAudioActive(false);
+          }
         }
+
+        ensureAudioContextResumed();
 
         const playPromise = audio.play();
         if (playPromise !== undefined) {
@@ -692,19 +879,33 @@ export default function App() {
       };
 
       // Attach resilient event listeners
+      audio.addEventListener('canplay', () => {
+        if (playRequestIdRef.current !== currentToken) return;
+        ensureAudioContextResumed();
+      });
+
       audio.addEventListener('playing', handleSuccessPlaying);
 
       audio.addEventListener('waiting', () => {
         if (playRequestIdRef.current !== currentToken) return;
         if (userIntendedPlayingRef.current) {
-          setStatus('loading');
+          if (stuckSinceRef.current === null) {
+            stuckSinceRef.current = Date.now();
+          }
+          setStatus('reconnecting');
         }
       });
 
       audio.addEventListener('stalled', () => {
         if (playRequestIdRef.current !== currentToken) return;
-        if (userIntendedPlayingRef.current && audio.paused) {
-          handleFailureAndRetry();
+        if (userIntendedPlayingRef.current) {
+          if (stuckSinceRef.current === null) {
+            stuckSinceRef.current = Date.now();
+          }
+          setStatus('reconnecting');
+          if (audio.paused) {
+            handleFailureAndRetry();
+          }
         }
       });
 
@@ -720,17 +921,32 @@ export default function App() {
         handleFailureAndRetry();
       });
 
-      const isHlsStream =
-        station.isHls || station.streamUrl.toLowerCase().includes('.m3u8');
+      const targetStreamUrl = buildStreamUrlWithCacheBuster(
+        station.streamUrl,
+        bustCache
+      );
 
       if (isHlsStream) {
         if (Hls.isSupported()) {
+          // Highway Anti-Handover 4G/5G HLS Buffer Configuration:
+          // - lowLatencyMode: false (prevents buffer starvation during cell tower handovers)
+          // - 30s-60s buffer cushion and 4 segments live sync safety margin
           const hls = new Hls({
             enableWorker: true,
-            lowLatencyMode: true,
+            lowLatencyMode: false,
+            maxBufferLength: 30,
+            maxMaxBufferLength: 60,
+            liveSyncDurationCount: 4,
+            liveMaxLatencyDurationCount: 10,
+            fragLoadingMaxRetry: 6,
+            fragLoadingRetryDelay: 500,
+            manifestLoadingMaxRetry: 6,
+            manifestLoadingRetryDelay: 500,
+            levelLoadingMaxRetry: 6,
+            levelLoadingRetryDelay: 500,
           });
           hlsRef.current = hls;
-          hls.loadSource(station.streamUrl);
+          hls.loadSource(targetStreamUrl);
           hls.attachMedia(audio);
 
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -746,6 +962,7 @@ export default function App() {
             if (data.fatal) {
               switch (data.type) {
                 case Hls.ErrorTypes.NETWORK_ERROR:
+                  setStatus('reconnecting');
                   handleFailureAndRetry();
                   break;
                 case Hls.ErrorTypes.MEDIA_ERROR:
@@ -758,21 +975,24 @@ export default function App() {
             }
           });
         } else if (audio.canPlayType('application/vnd.apple.mpegurl')) {
-          audio.src = station.streamUrl;
+          audio.src = targetStreamUrl;
           attemptPlay();
         } else {
           handleFailureAndRetry();
         }
       } else {
-        audio.src = station.streamUrl;
+        audio.src = targetStreamUrl;
         attemptPlay();
       }
     },
     [
       attachWebAudioGraph,
+      buildStreamUrlWithCacheBuster,
       clearTimers,
+      ensureAudioContextResumed,
       isMuted,
       persistGlobalStation,
+      requestWakeLock,
       showToast,
       teardownCurrentAudio,
       updateMediaSession,
@@ -787,6 +1007,7 @@ export default function App() {
     userIntendedPlayingRef.current = false;
     storageService.setWasPlaying(false);
     clearTimers();
+    releaseWakeLock();
 
     if (hlsRef.current) {
       try {
@@ -806,7 +1027,7 @@ export default function App() {
 
     setStatus('paused');
     updateMediaSession(currentStationRef.current, 'paused');
-  }, [clearTimers, updateMediaSession]);
+  }, [clearTimers, releaseWakeLock, updateMediaSession]);
 
   // Select a new station and play immediately (atomic switch), switching automatically to player view on <1024px
   const handleSelectStation = useCallback(
