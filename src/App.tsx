@@ -101,7 +101,6 @@ export default function App() {
   const [isEQOpen, setIsEQOpen] = useState<boolean>(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [mobileView, setMobileView] = useState<'player' | 'stations'>('player');
 
   // Smart panoramic detection: >=1024px OR tablet in landscape (min-width: 740px and min-height: 480px)
   const LANDSCAPE_WIDE_QUERY =
@@ -1037,7 +1036,6 @@ export default function App() {
       setCurrentStation(station);
       storageService.setLastStationId(station.id);
       persistGlobalStation(station);
-      setMobileView('player');
 
       const eq = eqSettingsRef.current;
       const tryCors =
@@ -1237,11 +1235,6 @@ export default function App() {
         }
         onOpenEQ={() => setIsEQOpen(true)}
         eqSettings={eqSettings}
-        mobileView={mobileView}
-        onToggleMobileView={() =>
-          setMobileView((v) => (v === 'player' ? 'stations' : 'player'))
-        }
-        isLandscapeWide={isLandscapeWide}
         onHome={() => {
           window.location.href = 'https://audio-car.es';
         }}
@@ -1260,21 +1253,21 @@ export default function App() {
       )}
 
       {/* Main Cabin Layout:
-          - Portrait Tablet / Phone / Narrow Tesla Driving Split (<740px): Single toggleable view (!isLandscapeWide)
-          - Panoramic 2-Column (isLandscapeWide: >=1024px OR Tablet Landscape >=740x480): Left Panel 40% (Stations) / Right Panel 60% (Main Player)
+          - Narrow / Phone / Portrait (<768px or portrait <1024px): Both blocks visible simultaneously in vertical stack (Compact Player on top order-1 + Scrollable Station List below order-2 flex-1)
+          - Panoramic 2-Column (isLandscapeWide: >=1024px OR Tablet Landscape >=740x480): Left Panel 50% (Stations order-1) / Right Panel 50% (Main Player order-2)
       */}
       <main
-        className={`flex-1 min-h-0 w-full max-w-[1920px] mx-auto p-2.5 sm:p-4 lg:p-6 flex ${
+        className={`flex-1 min-h-0 w-full max-w-[1920px] mx-auto p-2 sm:p-4 lg:p-6 flex ${
           isLandscapeWide ? 'flex-row' : 'flex-col'
-        } gap-3 sm:gap-4 lg:gap-6 overflow-hidden`}
+        } gap-2.5 sm:gap-4 lg:gap-6 overflow-hidden`}
       >
-        {/* Right Panel in Panoramic (50%) / Toggleable Player View when !isLandscapeWide */}
+        {/* Top in Mobile (order-1, compact ~42% height) / Right Panel in Panoramic (50%, order-2) */}
         <div
-          className={`${
-            isLandscapeWide || mobileView === 'player' ? 'flex' : 'hidden'
-          } ${
-            isLandscapeWide ? 'w-[50%] order-2' : 'w-full'
-          } flex-col h-full overflow-hidden`}
+          className={`flex flex-col overflow-hidden ${
+            isLandscapeWide
+              ? 'w-[50%] h-full order-2'
+              : 'w-full shrink-0 order-1'
+          }`}
         >
           <MainPlayer
             station={currentStation}
@@ -1301,16 +1294,18 @@ export default function App() {
               consecutiveFailuresRef.current[currentStation.id] = 0;
               startPlayback(currentStation, { isAutoResume: false });
             }}
+            isLandscapeWide={isLandscapeWide}
+            audioRef={audioRef}
           />
         </div>
 
-        {/* Left Panel in Panoramic (50%) / Toggleable Stations View when !isLandscapeWide */}
+        {/* Bottom in Mobile (order-2, flex-1 scrollable) / Left Panel in Panoramic (50%, order-1) */}
         <div
-          className={`${
-            isLandscapeWide || mobileView === 'stations' ? 'flex' : 'hidden'
-          } ${
-            isLandscapeWide ? 'w-[50%] order-1' : 'w-full'
-          } flex-col h-full overflow-hidden`}
+          className={`flex flex-col overflow-hidden ${
+            isLandscapeWide
+              ? 'w-[50%] h-full order-1'
+              : 'w-full flex-1 min-h-0 order-2'
+          }`}
         >
           <StationBrowser
             stations={filteredStations}

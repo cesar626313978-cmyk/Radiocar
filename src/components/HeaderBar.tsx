@@ -1,14 +1,10 @@
 import React from 'react';
 import {
-  Radio,
   Home,
-  ExternalLink,
   Sliders,
   Sun,
   Moon,
   Sparkles,
-  List,
-  Play,
 } from 'lucide-react';
 import { EQSettings, PlaybackStatus } from '../types/radio';
 
@@ -18,9 +14,6 @@ interface HeaderBarProps {
   onToggleTheme: () => void;
   onOpenEQ: () => void;
   eqSettings: EQSettings;
-  mobileView: 'player' | 'stations';
-  onToggleMobileView: () => void;
-  isLandscapeWide: boolean;
   onHome?: () => void;
 }
 
@@ -29,9 +22,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleTheme,
   onOpenEQ,
   eqSettings,
-  mobileView,
-  onToggleMobileView,
-  isLandscapeWide,
   onHome,
 }) => {
   const hasActiveEQ =
@@ -104,24 +94,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   );
 
   return (
-    <header className="w-full max-w-full overflow-hidden h-auto py-1.5 sm:h-16 px-2 sm:px-4 lg:px-6 bg-[#FFFFFF] dark:bg-[#1C1E22] border-b border-[#E2E8F0] dark:border-[#2A2D34] flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-3 lg:gap-6 shrink-0 z-30">
+    <header className="w-full max-w-full overflow-hidden h-13 sm:h-16 px-2.5 sm:px-4 lg:px-6 bg-[#FFFFFF] dark:bg-[#1C1E22] border-b border-[#E2E8F0] dark:border-[#2A2D34] flex items-center justify-between gap-2 sm:gap-3 lg:gap-6 shrink-0 z-30">
       {/* Left: Retro radio icon + AudioCar Radio title & subtitle */}
-      <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 shrink-0 min-w-0">
-        <div className="flex items-center gap-2 shrink-0 min-w-0">
-          <RetroRadioIcon />
-          <div className="flex flex-col min-w-0">
-            <span className="text-xs sm:text-sm lg:text-base font-extrabold tracking-tight text-[#0F172A] dark:text-white whitespace-nowrap leading-tight">
-              AudioCar <span className="text-[#FF9F0A]">Radio</span>
-            </span>
-            <span className="text-[9px] sm:text-[11px] text-[#475569] dark:text-slate-400 whitespace-nowrap truncate tracking-tight max-w-[120px] sm:max-w-none">
-              Emisoras FM y online del mundo
-            </span>
-          </div>
+      <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-3 shrink-0 min-w-0">
+        <RetroRadioIcon />
+        <div className="flex flex-col min-w-0">
+          <span className="text-xs sm:text-sm lg:text-base font-extrabold tracking-tight text-[#0F172A] dark:text-white whitespace-nowrap leading-tight">
+            AudioCar <span className="text-[#FF9F0A]">Radio</span>
+          </span>
+          <span className="text-[9px] sm:text-[11px] text-[#475569] dark:text-slate-400 whitespace-nowrap truncate tracking-tight max-w-[140px] sm:max-w-none">
+            Emisoras FM y online del mundo
+          </span>
         </div>
       </div>
 
-      {/* Right: Compact buttons on phone/tablet/split-screen: [Inicio], [EQ], [Día/Noche/Auto], and blue toggle [☰ Emisoras] / [▶ Reproductor] when !isLandscapeWide */}
-      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+      {/* Right: Single row controls: [Inicio], [EQ], [Auto / Día / Noche] */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={() => {
@@ -131,80 +119,54 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               window.location.href = 'https://audio-car.es';
             }
           }}
-          className="h-7 sm:h-9 lg:min-h-[44px] px-1.5 sm:px-2.5 lg:px-4 rounded-lg sm:rounded-xl bg-[#F4F6F9] dark:bg-[#121316] border border-[#E2E8F0] dark:border-[#2A2D34] hover:border-[#93C5FD] dark:hover:border-[#4DA8FF]/50 text-[10px] sm:text-xs lg:text-sm font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+          className="h-8 sm:h-9 lg:min-h-[44px] px-2 sm:px-2.5 lg:px-4 rounded-lg sm:rounded-xl bg-[#F4F6F9] dark:bg-[#121316] border border-[#E2E8F0] dark:border-[#2A2D34] hover:border-[#93C5FD] dark:hover:border-[#4DA8FF]/50 text-[11px] sm:text-xs lg:text-sm font-semibold text-[#0F172A] dark:text-slate-200 flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0"
           aria-label="Volver al Launcher / Inicio"
           title="Volver al Launcher principal"
         >
-          <Home className="w-3 h-3 sm:w-4 sm:h-4 text-[#0284C7] dark:text-[#4DA8FF] shrink-0" />
+          <Home className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0284C7] dark:text-[#4DA8FF] shrink-0" />
           <span>Inicio</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenEQ}
-          className={`h-7 sm:h-9 lg:min-h-[44px] px-1.5 sm:px-2.5 lg:px-4 rounded-lg sm:rounded-xl border text-[10px] sm:text-xs lg:text-sm font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+          className={`h-8 sm:h-9 lg:min-h-[44px] px-2 sm:px-2.5 lg:px-4 rounded-lg sm:rounded-xl border text-[11px] sm:text-xs lg:text-sm font-semibold flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             hasActiveEQ
               ? 'bg-[#EFF6FF] dark:bg-[#4DA8FF]/20 border-[#93C5FD] dark:border-[#4DA8FF] text-[#0F172A] dark:text-white'
               : 'bg-[#F4F6F9] dark:bg-[#121316] border-[#E2E8F0] dark:border-[#2A2D34] text-[#0F172A] dark:text-slate-200 hover:border-[#93C5FD] dark:hover:border-[#4DA8FF]/50'
           }`}
           aria-label="Abrir Ecualizador de 3 bandas"
         >
-          <Sliders className="w-3 h-3 sm:w-4 sm:h-4 text-[#0284C7] dark:text-[#4DA8FF] shrink-0" />
+          <Sliders className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0284C7] dark:text-[#4DA8FF] shrink-0" />
           <span>EQ</span>
         </button>
 
         <button
           type="button"
           onClick={onToggleTheme}
-          className="h-7 sm:h-9 sm:w-auto lg:min-h-[44px] px-1.5 sm:px-2.5 lg:px-4 rounded-lg sm:rounded-xl bg-[#F4F6F9] dark:bg-[#121316] border border-[#E2E8F0] dark:border-[#2A2D34] hover:border-[#93C5FD] dark:hover:border-[#4DA8FF]/50 text-[10px] sm:text-xs lg:text-sm font-semibold text-[#0F172A] dark:text-slate-200 flex items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0"
+          className="h-8 sm:h-9 sm:w-auto lg:min-h-[44px] px-2 sm:px-2.5 lg:px-4 rounded-lg sm:rounded-xl bg-[#F4F6F9] dark:bg-[#121316] border border-[#E2E8F0] dark:border-[#2A2D34] hover:border-[#93C5FD] dark:hover:border-[#4DA8FF]/50 text-[11px] sm:text-xs lg:text-sm font-semibold text-[#0F172A] dark:text-slate-200 flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0"
           aria-label={`Modo de tema actual: ${themeMode}. Toca para cambiar.`}
           title="Cambiar Modo (Auto Tesla / Día / Noche)"
         >
           {themeMode === 'auto' && (
             <>
-              <Sparkles className="w-3 h-3 sm:w-4 sm:h-4 text-[#0284C7] dark:text-[#4DA8FF] shrink-0" />
+              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0284C7] dark:text-[#4DA8FF] shrink-0" />
               <span>Auto</span>
             </>
           )}
           {themeMode === 'day' && (
             <>
-              <Sun className="w-3 h-3 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+              <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
               <span>Día</span>
             </>
           )}
           {themeMode === 'night' && (
             <>
-              <Moon className="w-3 h-3 sm:w-4 sm:h-4 text-[#0284C7] shrink-0" />
+              <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0284C7] shrink-0" />
               <span>Noche</span>
             </>
           )}
         </button>
-
-        {/* Highlighted Blue View Switcher [☰ Emisoras] / [▶ Reproductor] ONLY when !isLandscapeWide (portrait tablet/phone or narrow Tesla split-screen <740px) */}
-        {!isLandscapeWide && (
-          <button
-            type="button"
-            onClick={onToggleMobileView}
-            className="h-7 sm:h-9 w-[86px] sm:w-[110px] px-1.5 rounded-lg sm:rounded-xl bg-[#4DA8FF] hover:bg-[#3b97f2] text-slate-950 font-extrabold text-[10px] sm:text-xs flex items-center justify-center gap-1 shadow-sm shadow-[#4DA8FF]/20 whitespace-nowrap shrink-0"
-            aria-label={
-              mobileView === 'player'
-                ? 'Ver lista de emisoras'
-                : 'Volver al reproductor'
-            }
-          >
-            {mobileView === 'player' ? (
-              <>
-                <List className="w-3 h-3 stroke-[2.5] shrink-0" />
-                <span>Emisoras</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-3 h-3 fill-current shrink-0" />
-                <span>Reproductor</span>
-              </>
-            )}
-          </button>
-        )}
       </div>
     </header>
   );
