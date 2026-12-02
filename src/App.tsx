@@ -154,16 +154,48 @@ export default function App() {
     eqSettingsRef.current = eqSettings;
   }, [eqSettings]);
 
-  // Web Audio API Graph Refs
+  // Web Audio API Graph Refs + Keep-Alive Oscillator Bridge
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const keepAliveOscRef = useRef<OscillatorNode | null>(null);
+  const keepAliveGainRef = useRef<GainNode | null>(null);
   const lowFilterRef = useRef<BiquadFilterNode | null>(null);
   const midFilterRef = useRef<BiquadFilterNode | null>(null);
   const highFilterRef = useRef<BiquadFilterNode | null>(null);
 
-  // Resume AudioContext if suspended (called on playing, canplay, and visibilitychange)
-  const ensureAudioContextResumed = useCallback(() => {
-    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-      audioCtxRef.current.resume().catch(() => {});
+  // Resume AudioContext if suspended and ensure the silent keep-alive oscillator bridge (gain = 0.0001) is active
+  const ensureAudioContextResumed = useCallback(async () => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+
+      if (!keepAliveOscRef.current) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1, ctx.currentTime); // Sub-audible 1 Hz keep-alive bridge
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        keepAliveOscRef.current = osc;
+        keepAliveGainRef.current = gain;
+      } else if (keepAliveGainRef.current) {
+        keepAliveGainRef.current.gain.setValueAtTime(0.0001, ctx.currentTime);
+      }
+    } catch {
+      // Ignore AudioContext resume errors before first user gesture
     }
   }, []);
 
@@ -994,21 +1026,13 @@ export default function App() {
   );
 
   // Stop / Pause active playback WITHOUT destroying the HTMLAudioElement or MediaSession
-  // so Tesla OS retains the active media session and delivers the next steering wheel 'play' click
+  // so Tesla OS retains the active media session (playbackState = 'paused', never 'none') and delivers the next steering wheel 'play' click
   const pausePlayback = useCallback(() => {
     playRequestIdRef.current += 1;
     userIntendedPlayingRef.current = false;
     storageService.setWasPlaying(false);
     clearTimers();
     releaseWakeLock();
-
-    if (hlsRef.current) {
-      try {
-        hlsRef.current.stopLoad();
-      } catch {
-        // Ignore hls stopLoad error
-      }
-    }
 
     if (audioRef.current) {
       try {
@@ -1019,10 +1043,11 @@ export default function App() {
     }
 
     setStatus('paused');
+    // Strictly preserve metadata and set playbackState = 'paused' (never 'none')
     updateMediaSession(currentStationRef.current, 'paused');
   }, [clearTimers, releaseWakeLock, updateMediaSession]);
 
-  // Select a new station and play immediately (atomic switch), switching automatically to player view on <1024px
+  // Select a new station and play immediately (atomic switch)
   const handleSelectStation = useCallback(
     (station: Station) => {
       consecutiveFailuresRef.current[station.id] = 0;
@@ -1039,16 +1064,56 @@ export default function App() {
     [persistGlobalStation, startPlayback]
   );
 
-  // Resume or tune active station in currentStationRef (reloads live stream with atomic token)
-  const playCurrentStationFromRef = useCallback(() => {
+  // Resume or tune active station in currentStationRef:
+  // 1) Immediately resume AudioContext & reactivate keep-alive oscillator (gain = 0.0001)
+  // 2) If audioRef.current is already loaded for the active station, call audioRef.current.play() immediately
+  //    (with automatic fallback to startPlayback if the live stream socket timed out while paused)
+  const playCurrentStationFromRef = useCallback(async () => {
     const activeStation = currentStationRef.current;
     consecutiveFailuresRef.current[activeStation.id] = 0;
+    userIntendedPlayingRef.current = true;
+    storageService.setWasPlaying(true);
+
+    // 1. Resume AudioContext and reactivate silent keep-alive bridge (gain = 0.0001)
+    await ensureAudioContextResumed();
+    requestWakeLock();
+
+    // 2. Keep MediaSession active and set to 'playing'
+    updateMediaSession(activeStation, 'playing');
+
+    const existingAudio = audioRef.current;
+    if (existingAudio && existingAudio.src) {
+      try {
+        if (hlsRef.current) {
+          try {
+            hlsRef.current.startLoad();
+          } catch {
+            // Ignore hls startLoad error
+          }
+        }
+        await existingAudio.play();
+        setStatus('playing');
+        updateMediaSession(activeStation, 'playing');
+        return;
+      } catch {
+        // Socket expired while paused -> seamlessly reload fresh live stream below
+      }
+    }
+
     const eq = eqSettingsRef.current;
     const tryCors =
       activeStation.isHls || eq.low !== 0 || eq.mid !== 0 || eq.high !== 0;
-    updateMediaSession(activeStation, 'playing');
-    startPlayback(activeStation, { isAutoResume: false, useCors: tryCors });
-  }, [startPlayback, updateMediaSession]);
+    startPlayback(activeStation, {
+      isAutoResume: false,
+      useCors: tryCors,
+      bustCache: true,
+    });
+  }, [
+    ensureAudioContextResumed,
+    requestWakeLock,
+    startPlayback,
+    updateMediaSession,
+  ]);
 
   const handleTogglePlay = useCallback(() => {
     if (
@@ -1058,7 +1123,7 @@ export default function App() {
     ) {
       pausePlayback();
     } else {
-      playCurrentStationFromRef();
+      void playCurrentStationFromRef();
     }
   }, [pausePlayback, playCurrentStationFromRef, status]);
 
@@ -1095,50 +1160,94 @@ export default function App() {
     handleSelectStation(list[nextIndex]);
   }, [brokenStations, handleSelectStation]);
 
-  // Keep latest handlers in refs so MediaSession listeners registered once on mount never go stale
-  const playHandlerRef = useRef(playCurrentStationFromRef);
-  const pauseHandlerRef = useRef(pausePlayback);
-  const prevHandlerRef = useRef(handlePrevStation);
-  const nextHandlerRef = useRef(handleNextStation);
+  // 1. Synchronized actionsRef updated on every render so MediaSession and hardware key listeners never hit stale closures
+  const actionsRef = useRef({
+    play: () => {
+      void playCurrentStationFromRef();
+    },
+    pause: pausePlayback,
+    togglePlay: handleTogglePlay,
+    next: handleNextStation,
+    prev: handlePrevStation,
+  });
 
-  useEffect(() => {
-    playHandlerRef.current = playCurrentStationFromRef;
-    pauseHandlerRef.current = pausePlayback;
-    prevHandlerRef.current = handlePrevStation;
-    nextHandlerRef.current = handleNextStation;
-  }, [
-    playCurrentStationFromRef,
-    pausePlayback,
-    handlePrevStation,
-    handleNextStation,
-  ]);
+  actionsRef.current = {
+    play: () => {
+      void playCurrentStationFromRef();
+    },
+    pause: pausePlayback,
+    togglePlay: handleTogglePlay,
+    next: handleNextStation,
+    prev: handlePrevStation,
+  };
 
-  // Register Tesla Steering Wheel MediaSession Action Handlers ONCE on mount
+  // 2. Register Tesla Steering Wheel MediaSession Action Handlers & Hardware Media Keys Backup
   useEffect(() => {
     try {
       if ('mediaSession' in navigator) {
+        // Initialize MediaSession metadata and keep playbackState = 'paused' (never 'none')
         updateMediaSession(currentStationRef.current, 'paused');
 
         navigator.mediaSession.setActionHandler('play', () => {
-          playHandlerRef.current();
+          actionsRef.current.play();
         });
         navigator.mediaSession.setActionHandler('pause', () => {
-          pauseHandlerRef.current();
+          actionsRef.current.pause();
         });
         navigator.mediaSession.setActionHandler('stop', () => {
-          pauseHandlerRef.current();
+          // Map 'stop' strictly to pause so the session is never closed or set to 'none'
+          actionsRef.current.pause();
         });
         navigator.mediaSession.setActionHandler('previoustrack', () => {
-          prevHandlerRef.current();
+          actionsRef.current.prev();
         });
         navigator.mediaSession.setActionHandler('nexttrack', () => {
-          nextHandlerRef.current();
+          actionsRef.current.next();
         });
       }
     } catch {
       // Ignore unsupported mediaSession handlers
     }
-    // Registered strictly once on mount, reading from refs
+
+    // Global Chromium / AVRCP hardware media key listener backup for Tesla steering wheel left scroll button
+    const handleHardwareMediaKeys = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInputFocused =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (e.key === 'MediaPlayPause' || e.code === 'MediaPlayPause') {
+        e.preventDefault();
+        actionsRef.current.togglePlay();
+      } else if (e.key === 'MediaPlay' || e.code === 'MediaPlay') {
+        e.preventDefault();
+        actionsRef.current.play();
+      } else if (e.key === 'MediaPause' || e.code === 'MediaPause' || e.key === 'MediaStop') {
+        e.preventDefault();
+        actionsRef.current.pause();
+      } else if (e.key === 'MediaTrackNext' || e.code === 'MediaTrackNext') {
+        e.preventDefault();
+        actionsRef.current.next();
+      } else if (
+        e.key === 'MediaTrackPrevious' ||
+        e.code === 'MediaTrackPrevious'
+      ) {
+        e.preventDefault();
+        actionsRef.current.prev();
+      } else if (!isInputFocused && e.code === 'Space' && e.target === document.body) {
+        e.preventDefault();
+        actionsRef.current.togglePlay();
+      }
+    };
+
+    window.addEventListener('keydown', handleHardwareMediaKeys);
+    return () => {
+      window.removeEventListener('keydown', handleHardwareMediaKeys);
+    };
+    // Registered strictly once on mount, reading from actionsRef.current
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
