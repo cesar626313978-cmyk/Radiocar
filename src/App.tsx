@@ -361,44 +361,65 @@ export default function App() {
     return () => window.clearInterval(intervalId);
   }, [status, currentStation.id]);
 
-  // Filtered and Sorted Stations List (excluding broken stations in audiocar_broken_stations_v1)
+  // Filtered and Sorted Stations List (mutually exclusive hierarchical pipeline)
   const filteredStations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    // 1. Filter local/saved stations matching genre, country, query, and NOT in brokenStations
-    const matchingLocal = localAndSavedPool.filter((station) => {
-      if (brokenStations[station.id]) return false;
-
-      if (selectedCountry !== 'ALL') {
-        const stCountry = station.countryCode || 'ES';
-        if (stCountry !== selectedCountry) return false;
+    // 0. Base pool: localAndSavedPool + apiStations (excluding broken stations)
+    const allStationsMap = new Map<string, Station>();
+    for (const s of localAndSavedPool) {
+      if (!brokenStations[s.id]) {
+        allStationsMap.set(s.id, s);
       }
-
-      const matchesQuery =
-        !q ||
-        station.name.toLowerCase().includes(q) ||
-        station.genreLabel.toLowerCase().includes(q) ||
-        station.description.toLowerCase().includes(q);
-
-      if (!matchesQuery) return false;
-
-      if (selectedGenre === 'Favoritas') {
-        const hasTime = (playtimeMap[station.id] || 0) > 0;
-        const isHearted = favoriteIds.includes(station.id);
-        return hasTime || isHearted;
+    }
+    for (const s of apiStations) {
+      if (!brokenStations[s.id] && !allStationsMap.has(s.id)) {
+        allStationsMap.set(s.id, s);
       }
+    }
+    const basePool = Array.from(allStationsMap.values());
 
-      if (selectedGenre === 'Todas') return true;
-      if (selectedGenre === 'España') {
-        return (station.countryCode || 'ES') === 'ES';
-      }
+    // 1. Primary Category Filtering (Mutually Exclusive)
+    let categoryFiltered: Station[] = [];
 
-      return station.category === selectedGenre;
-    });
+    if (selectedGenre === 'Favoritas') {
+      categoryFiltered = basePool.filter((s) => {
+        const isFav = favoriteIds.includes(s.id);
+        const hasTime = (playtimeMap[s.id] || 0) > 0;
+        return isFav || hasTime;
+      });
+    } else if (selectedGenre === 'Todas' || selectedGenre === 'España') {
+      categoryFiltered = basePool;
+    } else {
+      categoryFiltered = basePool.filter((s) => s.category === selectedGenre);
+    }
 
-    // If viewing "Favoritas" and not typing a global search, return strictly sorted by playtime
-    if (selectedGenre === 'Favoritas' && !q) {
-      return [...matchingLocal].sort((a, b) => {
+    // 2. Secondary Geographic Filtering
+    let geoFiltered = categoryFiltered;
+    if (selectedCountry !== 'ALL') {
+      geoFiltered = categoryFiltered.filter(
+        (s) => (s.countryCode || 'ES') === selectedCountry
+      );
+    } else if (selectedGenre === 'España') {
+      geoFiltered = categoryFiltered.filter(
+        (s) => (s.countryCode || 'ES') === 'ES'
+      );
+    }
+
+    // 3. Text Search Refinement (Lupa)
+    let finalResults = geoFiltered;
+    if (q) {
+      finalResults = geoFiltered.filter(
+        (s) =>
+          s.name.toLowerCase().includes(q) ||
+          s.genreLabel.toLowerCase().includes(q) ||
+          s.description.toLowerCase().includes(q)
+      );
+    }
+
+    // 4. Sorting rules (e.g. Favoritas sorted by playtime)
+    if (selectedGenre === 'Favoritas') {
+      return [...finalResults].sort((a, b) => {
         const timeA = playtimeMap[a.id] || 0;
         const timeB = playtimeMap[b.id] || 0;
         if (timeB !== timeA) return timeB - timeA;
@@ -408,34 +429,7 @@ export default function App() {
       });
     }
 
-    // 2. Merge matchingLocal with apiStations (excluding brokenStations and deduplicating by id or streamUrl)
-    const merged: Station[] = [];
-    const seenIds = new Set<string>();
-    const seenUrls = new Set<string>();
-
-    for (const s of matchingLocal) {
-      seenIds.add(s.id);
-      seenUrls.add(s.streamUrl);
-      merged.push(s);
-    }
-
-    for (const s of apiStations) {
-      if (brokenStations[s.id]) continue;
-      if (seenIds.has(s.id) || seenUrls.has(s.streamUrl)) continue;
-      if (
-        q &&
-        !s.name.toLowerCase().includes(q) &&
-        !s.genreLabel.toLowerCase().includes(q) &&
-        !s.description.toLowerCase().includes(q)
-      ) {
-        continue;
-      }
-      seenIds.add(s.id);
-      seenUrls.add(s.streamUrl);
-      merged.push(s);
-    }
-
-    return merged;
+    return finalResults;
   }, [
     apiStations,
     brokenStations,
